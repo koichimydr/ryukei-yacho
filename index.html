@@ -96,7 +96,7 @@ tr.done td:nth-child(2){font-weight:700}
     <details style="margin-top:10px"><summary class="help">音声で言えること</summary>
       <p class="help">数値：<code>12.5</code>「じゅうにてんご」<br>
       特殊：<code>砂</code>（細粒分）<code>岩盤</code> <code>欠測</code>／<code>スキップ</code><br>
-      移動：<code>戻る</code> <code>次</code> <code>35メートル</code>（その地点へ）<br>
+      移動：<code>次へ</code>（記録せず次の地点へ）<code>戻る</code> <code>35メートル</code>（その地点へ）<br>続けて：<code>12.5 次へ</code> のように一息で言ってもOK<br>
       修正：<code>取り消し</code>（直前の値を消して戻る）<br>
       停止：<code>終了</code><br>
       読み上げで確認が返ります。</p></details>
@@ -152,6 +152,7 @@ function openSurvey(id){
   // 最初の未記録地点へ
   pos=0;while(pos<cur.endM&&cur.values[pos]!==undefined)pos++;
   render();
+  if(!localSR)setTimeout(()=>{try{$('manual').focus()}catch(e){}},50);
 }
 
 function render(){
@@ -216,17 +217,20 @@ $('pad').addEventListener('click',e=>{
 $('pad').addEventListener('pointerdown',()=>{src='pad'});
 $('manual').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();src='kbd';submitManual()}});
 /* キーボード（Gboard）の音声入力：文字が入って 1.5 秒止まったら自動確定 */
-let deb;
-$('manual').addEventListener('input',()=>{
+let deb,composing=false;
+function arm(){
   src='kbd';clearTimeout(deb);
   const t=$('manual').value.trim();
   $('heard').textContent=t?'入力中：'+t:'';
-  if($('auto').checked&&t)deb=setTimeout(()=>submitManual(true),1500);
-});
+  if($('auto').checked&&t)deb=setTimeout(()=>{if(composing){arm();return}submitManual(true)},1500);
+}
+$('manual').addEventListener('input',arm);
+$('manual').addEventListener('compositionstart',()=>{composing=true});
+$('manual').addEventListener('compositionend',()=>{composing=false;arm()});
 function submitManual(quiet){
   clearTimeout(deb);const t=$('manual').value.trim();if(!t)return;
-  if(handle(t)){$('manual').value='';$('heard').textContent='認識：'+t}
-  else{toast('解釈できません：'+t);beep(400,250);if(quiet)$('manual').value=''}
+  if(handleAll(t)){$('manual').value='';$('heard').textContent='認識：'+t}
+  else{toast('解釈できません：'+t);beep(400,250);$('heard').textContent='✗ 解釈できません：'+t;if(quiet)$('manual').value=''}
 }
 
 /* ---------- 音声の解釈 ---------- */
@@ -255,11 +259,19 @@ function toNum(t){
   const dp=[...p[1]].map(c=>c in KD?KD[c]:c).join('');
   return /^\d+$/.test(dp)?parseFloat(ip+'.'+dp):NaN;
 }
+/* 「12.5 次へ」「砂、次」のように続けて話しても1つずつ処理する */
+const KW=/(次へ|次に|つぎへ|次|つぎ|進む|すすむ|戻る|もどる|前へ|取り?消し|とりけし|砂|岩盤|欠測|スキップ|終了)/g;
+function handleAll(raw){
+  const parts=String(raw).replace(KW,' $1 ').split(/[\s、。，,！!？?]+/).filter(Boolean);
+  if(!parts.length)return false;
+  let ok=true;for(const x of parts)if(!handle(x))ok=false;
+  return ok;
+}
 function handle(raw){
-  const t=raw.trim();if(!t||!cur)return false;
+  const t=raw.trim().replace(/[。、.！!？?]+$/,'');if(!t||!cur)return false;
   if(/取り?消し|とりけし|キャンセル/.test(t)){undo();return true}
-  if(/^(戻る|もどる|前|まえ|バック)/.test(t)){if(pos>0)pos--;render();say(pos+'メートル');return true}
-  if(/^(次|つぎ|進む|すすむ)$/.test(t)){if(pos<cur.endM)pos++;render();say(pos+'メートル');return true}
+  if(/^(戻る|もどる|前|まえ|前へ|バック)$/.test(t)){if(pos>0)pos--;render();say(pos+'メートル');return true}
+  if(/^(次|つぎ|次へ|つぎへ|次に|進む|すすむ)$/.test(t)){if(pos<cur.endM)pos++;render();say(pos+'メートル');return true}
   if(/終了|おわり|終わり|ストップ/.test(t)){stopMic();say('音声入力を終了します');return true}
   if(/^(砂|すな|細粒|サンド)/.test(t)){record('砂');return true}
   if(/岩盤|がんばん/.test(t)){record('岩盤');return true}
@@ -320,7 +332,7 @@ function startRec(){
     $('heard').textContent='聞き取り中：'+r[0].transcript;
     if(!r.isFinal)return;
     src='mic';
-    for(let i=0;i<r.length;i++){if(handle(r[i].transcript)){$('heard').textContent='認識：'+r[i].transcript;return}}
+    for(let i=0;i<r.length;i++){if(handleAll(r[i].transcript)){$('heard').textContent='認識：'+r[i].transcript;return}}
     $('heard').textContent='✗ 解釈できません：'+r[0].transcript;say('もう一度');
   };
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();toast('マイクが許可されていません')}else if(e.error==='network'||e.error==='language-not-supported'){toKeyboard('圏外のため、この🎤ボタンは使えません')}else if(e.error!=='no-speech'&&e.error!=='aborted'){$('heard').textContent='音声エラー：'+e.error}};
