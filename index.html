@@ -279,7 +279,8 @@ function say(m){
   if(!('speechSynthesis' in window))return;
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);u.lang='ja-JP';u.rate=1.15;
     speaking=true;if(rec)try{rec.abort()}catch(e){}
-    u.onend=u.onerror=()=>{speaking=false;if(listening)startRec()};speechSynthesis.speak(u)}catch(e){speaking=false}
+    let done=false;const fin=()=>{if(done)return;done=true;speaking=false;if(listening)startRec()};
+    u.onend=u.onerror=fin;setTimeout(fin,Math.min(6000,1500+m.length*250));speechSynthesis.speak(u)}catch(e){speaking=false}
 }
 /* 端末内（オフライン）音声認識が使えるか調べる。Chrome の新しい版で対応 */
 let localSR=false;
@@ -300,16 +301,20 @@ async function checkLocal(){
 }
 function modeUI(){
   const on=navigator.onLine;
+  if(!listening)$('mic').textContent=(localSR||on)?'🎤 音声入力 開始':'⌨ 圏外：入力欄へ（キーボードの🎤で話す）';
   $('mode').textContent=localSR?'🟢 音声：端末内認識（電波なしでOK）'
     :on?'🟡 音声：ネット経由の認識（圏外では下の欄＋キーボードの🎤を使用）'
     :'🔵 圏外：下の欄をタップしてキーボードの🎤で話してください';
 }
 window.addEventListener('online',()=>{modeUI()});window.addEventListener('offline',()=>{if(listening&&!localSR)stopMic();modeUI()});
-function toKeyboard(msg){stopMic();toast(msg);$('manual').focus()}
+function toKeyboard(msg){stopMic();
+  $('heard').innerHTML='<b style="color:var(--hot)">'+esc(msg)+'</b><br>① 下の入力欄をタップ　② キーボードの🎤をタップして話す　③ 話し終わり 1.5 秒で自動記録';
+  $('manual').focus();$('manual').scrollIntoView({block:'center'});}
 function startRec(){
   if(!SR||speaking||!listening)return;
   rec=new SR();rec.lang='ja-JP';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=5;
   if(localSR)try{rec.processLocally=true}catch(e){}
+  rec.onstart=()=>{if(!$('heard').textContent.startsWith('認識'))$('heard').textContent='🎙 話してください…'};
   rec.onresult=e=>{
     const r=e.results[e.results.length-1];
     $('heard').textContent='聞き取り中：'+r[0].transcript;
@@ -318,15 +323,15 @@ function startRec(){
     for(let i=0;i<r.length;i++){if(handle(r[i].transcript)){$('heard').textContent='認識：'+r[i].transcript;return}}
     $('heard').textContent='✗ 解釈できません：'+r[0].transcript;say('もう一度');
   };
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();toast('マイクが許可されていません')}else if(e.error==='network'||e.error==='language-not-supported'){toKeyboard('圏外のため、下の欄でキーボードの🎤を使ってください')}};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();toast('マイクが許可されていません')}else if(e.error==='network'||e.error==='language-not-supported'){toKeyboard('圏外のため、この🎤ボタンは使えません')}else if(e.error!=='no-speech'&&e.error!=='aborted'){$('heard').textContent='音声エラー：'+e.error}};
   rec.onend=()=>{if(listening&&!speaking)setTimeout(startRec,150)};
   try{rec.start()}catch(e){}
 }
 function stopMic(){listening=false;if(rec)try{rec.abort()}catch(e){};micUI()}
-function micUI(){$('mic').classList.toggle('on',listening);$('mic').textContent=listening?'■ 聞き取り中（タップで停止）':'🎤 音声入力 開始';if(!listening)$('heard').textContent=''}
+function micUI(){$('mic').classList.toggle('on',listening);if(listening)$('mic').textContent='■ 聞き取り中（タップで停止）';else modeUI()}
 $('mic').onclick=()=>{
   if(!SR){toKeyboard('このブラウザは音声認識に未対応です。キーボードの🎤を使ってください');return}
-  if(!listening&&!localSR&&!navigator.onLine){toKeyboard('圏外です。下の欄でキーボードの🎤を使ってください');return}
+  if(!listening&&!localSR&&!navigator.onLine){toKeyboard('圏外のため、この🎤ボタンは使えません');return}
   listening=!listening;micUI();if(listening){say(pos+'メートルから');}else stopMic();
 };
 
