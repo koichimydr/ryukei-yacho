@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#1f3a2e">
+<title>粒径調査 野帳</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* 野外・直射日光下で読める高コントラスト。片手操作、44px以上のボタン */
+:root{--bg:#f4f1ea;--ink:#141414;--sub:#5a5a55;--line:#cfc9bb;--card:#fff;--acc:#1f3a2e;--hot:#c2410c;--ok:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#121411;--ink:#f2f2ee;--sub:#a8a89f;--line:#34372f;--card:#1c1f1a;--acc:#9fd3b4;--hot:#fb923c;--ok:#4ade80}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,"Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent}
+header{background:var(--acc);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:8px}
+@media(prefers-color-scheme:dark){header{color:#0e1a13}}
+header h1{font-size:18px;margin:0;flex:1}
+main{max-width:640px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+input,select{width:100%;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-size:17px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700}
+@media(prefers-color-scheme:dark){button.pri{color:#0e1a13}}
+button:disabled{opacity:.4}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.hidden{display:none!important}
+.big{font-size:64px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.meta{font-size:14px;color:var(--sub)}
+#mic{width:100%;min-height:84px;font-size:22px;font-weight:800}
+#mic.on{background:var(--hot);border-color:var(--hot);color:#fff;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.75}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#heard{min-height:1.5em;font-size:15px;color:var(--sub)}
+.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.pad button{min-height:52px;font-size:22px}
+#manual{font-size:28px;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:16px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+th{font-size:13px;color:var(--sub);font-weight:500}
+tr.cur{background:color-mix(in srgb,var(--hot) 18%,transparent)}
+tr.done td:nth-child(2){font-weight:700}
+.list{max-height:40vh;overflow-y:auto;position:relative}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;z-index:9;max-width:90vw}
+.svy{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 0}.svy div{flex:1}
+.stat{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}.stat b{display:block;font-size:22px}
+.help{font-size:14px;color:var(--sub)}.help code{background:var(--bg);padding:0 4px;border-radius:4px}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">粒径調査 野帳</h1><button id="btnHome" class="hidden">一覧</button></header>
+<main>
+
+<!-- 一覧・新規 -->
+<section id="vHome">
+  <div class="card">
+    <h2 style="margin:0 0 4px;font-size:19px">新しい調査</h2>
+    <label>調査日</label><input id="fDate" type="date">
+    <label>場所</label><input id="fPlace" placeholder="例：〇〇川 上流">
+    <label>地点名</label><input id="fSite" placeholder="例：No.3 堰堤上流">
+    <div class="row">
+      <div><label>単位</label><select id="fUnit"><option value="cm">cm</option><option value="mm">mm</option></select></div>
+      <div><label>終点 (m)</label><input id="fEnd" type="number" min="1" max="150" value="100"></div>
+    </div>
+    <p class="meta">0 m から 1 m 間隔で記録（中径 = b軸）。終点は最大 150 m。</p>
+    <button class="pri" id="btnNew" style="width:100%">調査開始</button>
+  </div>
+  <div class="card"><h2 style="margin:0;font-size:17px">保存済みの調査</h2><div id="svyList"></div></div>
+</section>
+
+<!-- 記録 -->
+<section id="vRec" class="hidden">
+  <div class="card" style="text-align:center">
+    <div class="meta" id="recMeta"></div>
+    <div class="meta" style="margin-top:6px">記録位置</div>
+    <div class="big"><span id="curM">0</span><span style="font-size:28px"> m</span></div>
+    <div class="meta">現在値：<b id="curV" style="font-size:20px;color:var(--ink)">—</b></div>
+    <div class="row" style="margin-top:10px">
+      <button id="btnPrev">◀ 前</button><button id="btnNext">次 ▶</button>
+    </div>
+  </div>
+  <div class="card">
+    <div id="mode" class="meta" style="margin-bottom:6px"></div>
+    <button id="mic">🎤 音声入力 開始</button>
+    <div id="heard"></div>
+    <div class="row" style="margin-top:6px">
+      <input id="manual" inputmode="text" placeholder="タップ→キーボードの🎤" autocomplete="off" autocorrect="off" spellcheck="false">
+    </div>
+    <div class="row" style="margin-top:6px;font-size:14px">
+      <label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="auto" checked style="width:auto"> 話し終わり 1.5 秒で自動確定</label>
+      <select id="fb" style="font-size:14px;padding:6px"><option value="voice">確認：読み上げ</option><option value="beep">確認：音＋振動</option><option value="none">確認：なし</option></select>
+    </div>
+    <div class="pad" id="pad"></div>
+    <details style="margin-top:10px"><summary class="help">音声で言えること</summary>
+      <p class="help">数値：<code>12.5</code>「じゅうにてんご」<br>
+      特殊：<code>砂</code>（細粒分）<code>岩盤</code> <code>欠測</code>／<code>スキップ</code><br>
+      移動：<code>戻る</code> <code>次</code> <code>35メートル</code>（その地点へ）<br>
+      修正：<code>取り消し</code>（直前の値を消して戻る）<br>
+      停止：<code>終了</code><br>
+      読み上げで確認が返ります。</p></details>
+  </div>
+  <div class="card">
+    <div class="stat"><div><b id="sN">0</b><span class="meta">記録数</span></div><div><b id="sD50">—</b><span class="meta">D50</span></div><div><b id="sAve">—</b><span class="meta">平均</span></div></div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin-bottom:8px"><button id="btnExt">終点 +10 m</button><button class="pri" id="btnCsv">CSV 出力</button></div>
+    <div class="list"><table><thead><tr><th>距離 m</th><th id="thV">中径</th><th>時刻</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <p class="help">行をタップするとその地点に移動します。</p>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const KEY='ryukei_yacho_v1', MAXM=150;
+const $=id=>document.getElementById(id);
+let db={}, cur=null, pos=0, listening=false, rec=null, speaking=false;
+
+function load(){try{db=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){db={}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('⚠ 保存に失敗しました。CSV出力で退避してください')}}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function hm(t){const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+let tt;function toast(m){let e=document.querySelector('.toast');if(!e){e=document.createElement('div');e.className='toast';document.body.appendChild(e)}e.textContent=m;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2200)}
+
+/* ---------- 画面 ---------- */
+function showHome(){stopMic();cur=null;$('vHome').classList.remove('hidden');$('vRec').classList.add('hidden');$('btnHome').classList.add('hidden');$('ttl').textContent='粒径調査 野帳';renderList()}
+function renderList(){
+  const a=Object.values(db).sort((x,y)=>y.updated-x.updated);
+  $('svyList').innerHTML=a.length?a.map(s=>`<div class="svy"><div><b>${esc(s.site||'(地点名なし)')}</b><br><span class="meta">${esc(s.date)}・${esc(s.place)}・${Object.keys(s.values).length}/${s.endM+1}点</span></div><button data-open="${esc(s.id)}">開く</button><button data-del="${esc(s.id)}">削除</button></div>`).join(''):'<p class="meta">まだありません</p>';
+}
+$('svyList').addEventListener('click',e=>{
+  const o=e.target.dataset.open,d=e.target.dataset.del;
+  if(o)openSurvey(o);
+  if(d){if(e.target.dataset.armed){delete db[d];save();renderList()}else{e.target.dataset.armed=1;e.target.textContent='本当に削除';setTimeout(()=>{e.target.textContent='削除';delete e.target.dataset.armed},3000)}}
+});
+$('btnNew').onclick=()=>{
+  let end=Math.min(MAXM,Math.max(1,parseInt($('fEnd').value)||100));
+  const s={id:'s'+Date.now(),date:$('fDate').value||today(),place:$('fPlace').value.trim(),site:$('fSite').value.trim(),unit:$('fUnit').value,endM:end,values:{},created:Date.now(),updated:Date.now()};
+  db[s.id]=s;save();openSurvey(s.id);
+};
+$('btnHome').onclick=showHome;
+
+function openSurvey(id){
+  cur=db[id];if(!cur)return;
+  $('vHome').classList.add('hidden');$('vRec').classList.remove('hidden');$('btnHome').classList.remove('hidden');
+  $('ttl').textContent=cur.site||'記録';
+  $('recMeta').textContent=`${cur.date}　${cur.place}　（${cur.unit}）`;
+  $('thV').textContent='中径 '+cur.unit;
+  // 最初の未記録地点へ
+  pos=0;while(pos<cur.endM&&cur.values[pos]!==undefined)pos++;
+  render();
+}
+
+function render(){
+  if(!cur)return;
+  $('curM').textContent=pos;
+  const v=cur.values[pos];$('curV').textContent=v?fmtV(v.v):'—';
+  $('btnPrev').disabled=pos<=0;$('btnNext').disabled=pos>=cur.endM;
+  $('btnExt').disabled=cur.endM>=MAXM;$('btnExt').textContent=cur.endM>=MAXM?'終点 150 m（上限）':`終点 ${cur.endM} m → +10 m`;
+  let h='';for(let m=0;m<=cur.endM;m++){const r=cur.values[m];h+=`<tr data-m="${m}" class="${m===pos?'cur':''} ${r?'done':''}"><td>${m}</td><td>${r?esc(fmtV(r.v)):''}</td><td class="meta">${r?hm(r.t):''}</td></tr>`}
+  $('tb').innerHTML=h;
+  const row=$('tb').querySelector('tr.cur'),box=document.querySelector('.list');if(row&&box)box.scrollTop=row.offsetTop-box.clientHeight/2;
+  const nums=Object.values(cur.values).map(r=>r.v).filter(x=>typeof x==='number').sort((a,b)=>a-b);
+  $('sN').textContent=Object.keys(cur.values).length;
+  if(nums.length){const n=nums.length,med=n%2?nums[(n-1)/2]:(nums[n/2-1]+nums[n/2])/2;$('sD50').textContent=r1(med);$('sAve').textContent=r1(nums.reduce((a,b)=>a+b,0)/n)}else{$('sD50').textContent='—';$('sAve').textContent='—'}
+}
+function r1(x){return Math.round(x*10)/10}
+function fmtV(v){return typeof v==='number'?String(v):v}
+$('tb').addEventListener('click',e=>{const tr=e.target.closest('tr');if(tr){pos=+tr.dataset.m;render()}});
+$('btnPrev').onclick=()=>{if(pos>0){pos--;render()}};
+$('btnNext').onclick=()=>{if(pos<cur.endM){pos++;render()}};
+$('btnExt').onclick=()=>{cur.endM=Math.min(MAXM,cur.endM+10);touch();render();toast('終点 '+cur.endM+' m')};
+function touch(){cur.updated=Date.now();save()}
+
+/* ---------- 記録 ---------- */
+let src='pad'; // 'mic' | 'kbd' | 'pad'
+function record(v){
+  if(!cur)return;
+  const m=pos;cur.values[m]={v,t:Date.now()};touch();
+  const msg=`${m}メートル、${typeof v==='number'?v+(cur.unit==='cm'?'センチ':'ミリ'):v}`;
+  toast('✓ '+m+' m：'+fmtV(v));
+  const end=pos>=cur.endM;
+  feedback(end?msg+'、終点です':msg);
+  if(!end)pos++;
+  render();
+}
+/* 確認：キーボード音声入力中は読み上げを拾ってしまうので音＋振動にする */
+let ac;
+function beep(f=1200,ms=90){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+ms/1000)}catch(e){}}
+function feedback(msg){
+  const fb=$('fb').value;
+  if(fb==='none')return;
+  if(fb==='beep'||src==='kbd'){beep();try{navigator.vibrate&&navigator.vibrate(60)}catch(e){};return}
+  say(msg);
+}
+function undo(){
+  if(!cur)return;
+  // 現在位置が未記録なら一つ前を取り消す
+  let m=cur.values[pos]?pos:pos-1;if(m<0)return;
+  delete cur.values[m];pos=m;touch();render();say(m+'メートルを取り消し');toast('取り消し：'+m+' m');
+}
+
+/* ---------- 手入力パッド ---------- */
+const keys=['7','8','9','⌫','4','5','6','砂','1','2','3','岩盤','0','.','欠測','記録'];
+$('pad').innerHTML=keys.map(k=>`<button data-k="${k}" ${k==='記録'?'class="pri"':''}>${k}</button>`).join('');
+$('pad').addEventListener('click',e=>{
+  const k=e.target.dataset.k;if(!k)return;const f=$('manual');
+  if(k==='⌫')f.value=f.value.slice(0,-1);
+  else if(k==='記録')submitManual();
+  else if(['砂','岩盤','欠測'].includes(k)){record(k);f.value=''}
+  else f.value+=k;
+});
+$('pad').addEventListener('pointerdown',()=>{src='pad'});
+$('manual').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();src='kbd';submitManual()}});
+/* キーボード（Gboard）の音声入力：文字が入って 1.5 秒止まったら自動確定 */
+let deb;
+$('manual').addEventListener('input',()=>{
+  src='kbd';clearTimeout(deb);
+  const t=$('manual').value.trim();
+  $('heard').textContent=t?'入力中：'+t:'';
+  if($('auto').checked&&t)deb=setTimeout(()=>submitManual(true),1500);
+});
+function submitManual(quiet){
+  clearTimeout(deb);const t=$('manual').value.trim();if(!t)return;
+  if(handle(t)){$('manual').value='';$('heard').textContent='認識：'+t}
+  else{toast('解釈できません：'+t);beep(400,250);if(quiet)$('manual').value=''}
+}
+
+/* ---------- 音声の解釈 ---------- */
+const KD={'〇':0,'零':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+const KANA=[['きゅうじゅう','九十'],['はちじゅう','八十'],['ななじゅう','七十'],['ろくじゅう','六十'],['ごじゅう','五十'],['よんじゅう','四十'],['さんじゅう','三十'],['にじゅう','二十'],['じゅう','十'],['ひゃく','百'],['びゃく','百'],['ぴゃく','百'],['てん','点'],['ぜろ','0'],['れい','0'],['いち','1'],['に','2'],['さん','3'],['よん','4'],['し','4'],['ご','5'],['ろく','6'],['なな','7'],['しち','7'],['はち','8'],['きゅう','9'],['く','9']];
+function kanjiInt(s){ // 「百二十三」「1百」等
+  let tot=0,num=0,any=false;
+  for(const c of s){
+    if(c in KD){num=KD[c];any=true}
+    else if(/[0-9]/.test(c)){num=num*10+ +c;any=true}
+    else if(c==='十'){tot+=(num||1)*10;num=0;any=true}
+    else if(c==='百'){tot+=(num||1)*100;num=0;any=true}
+    else return NaN;
+  }
+  return any?tot+num:NaN;
+}
+function toNum(t){
+  let s=t.replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\s|、|。|,/g,'')
+         .replace(/(センチメートル|センチ|cm|ミリメートル|ミリ|mm|です)$/i,'');
+  if(/^\d+(\.\d+)?$/.test(s))return parseFloat(s);
+  for(const [k,v] of KANA)s=s.split(k).join(v);
+  const p=s.split(/点|\./);
+  if(p.length>2)return NaN;
+  const ip=kanjiInt(p[0]);if(isNaN(ip))return NaN;
+  if(p.length===1)return ip;
+  const dp=[...p[1]].map(c=>c in KD?KD[c]:c).join('');
+  return /^\d+$/.test(dp)?parseFloat(ip+'.'+dp):NaN;
+}
+function handle(raw){
+  const t=raw.trim();if(!t||!cur)return false;
+  if(/取り?消し|とりけし|キャンセル/.test(t)){undo();return true}
+  if(/^(戻る|もどる|前|まえ|バック)/.test(t)){if(pos>0)pos--;render();say(pos+'メートル');return true}
+  if(/^(次|つぎ|進む|すすむ)$/.test(t)){if(pos<cur.endM)pos++;render();say(pos+'メートル');return true}
+  if(/終了|おわり|終わり|ストップ/.test(t)){stopMic();say('音声入力を終了します');return true}
+  if(/^(砂|すな|細粒|サンド)/.test(t)){record('砂');return true}
+  if(/岩盤|がんばん/.test(t)){record('岩盤');return true}
+  if(/欠測|けっそく|スキップ|飛ばす|とばす|なし/.test(t)){record('欠測');return true}
+  const mm=t.match(/^(.+?)(メートル|ｍ|m)(地点)?(へ|に)?$/);
+  if(mm){const n=toNum(mm[1]);if(Number.isInteger(n)&&n>=0&&n<=cur.endM){pos=n;render();say(n+'メートル');return true}}
+  const n=toNum(t);
+  if(!isNaN(n)&&n>=0&&n<100000){record(n);return true}
+  return false;
+}
+
+/* ---------- 音声認識（Chrome / Android） ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function say(m){
+  if($('fb').value==='none')return;
+  if($('fb').value==='beep'||src==='kbd'){beep();return}
+  if(!('speechSynthesis' in window))return;
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);u.lang='ja-JP';u.rate=1.15;
+    speaking=true;if(rec)try{rec.abort()}catch(e){}
+    u.onend=u.onerror=()=>{speaking=false;if(listening)startRec()};speechSynthesis.speak(u)}catch(e){speaking=false}
+}
+/* 端末内（オフライン）音声認識が使えるか調べる。Chrome の新しい版で対応 */
+let localSR=false;
+async function checkLocal(){
+  localSR=false;
+  try{
+    if(SR&&typeof SR.available==='function'){
+      let st=await SR.available({langs:['ja-JP'],processLocally:true});
+      if(st==='downloadable'&&navigator.onLine&&typeof SR.install==='function'){
+        $('mode').textContent='端末内音声認識の日本語データを取得中…';
+        try{await SR.install({langs:['ja-JP'],processLocally:true})}catch(e){}
+        st=await SR.available({langs:['ja-JP'],processLocally:true});
+      }
+      localSR=st==='available';
+    }
+  }catch(e){}
+  modeUI();
+}
+function modeUI(){
+  const on=navigator.onLine;
+  $('mode').textContent=localSR?'🟢 音声：端末内認識（電波なしでOK）'
+    :on?'🟡 音声：ネット経由の認識（圏外では下の欄＋キーボードの🎤を使用）'
+    :'🔵 圏外：下の欄をタップしてキーボードの🎤で話してください';
+}
+window.addEventListener('online',()=>{modeUI()});window.addEventListener('offline',()=>{if(listening&&!localSR)stopMic();modeUI()});
+function toKeyboard(msg){stopMic();toast(msg);$('manual').focus()}
+function startRec(){
+  if(!SR||speaking||!listening)return;
+  rec=new SR();rec.lang='ja-JP';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=5;
+  if(localSR)try{rec.processLocally=true}catch(e){}
+  rec.onresult=e=>{
+    const r=e.results[e.results.length-1];
+    $('heard').textContent='聞き取り中：'+r[0].transcript;
+    if(!r.isFinal)return;
+    src='mic';
+    for(let i=0;i<r.length;i++){if(handle(r[i].transcript)){$('heard').textContent='認識：'+r[i].transcript;return}}
+    $('heard').textContent='✗ 解釈できません：'+r[0].transcript;say('もう一度');
+  };
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;micUI();toast('マイクが許可されていません')}else if(e.error==='network'||e.error==='language-not-supported'){toKeyboard('圏外のため、下の欄でキーボードの🎤を使ってください')}};
+  rec.onend=()=>{if(listening&&!speaking)setTimeout(startRec,150)};
+  try{rec.start()}catch(e){}
+}
+function stopMic(){listening=false;if(rec)try{rec.abort()}catch(e){};micUI()}
+function micUI(){$('mic').classList.toggle('on',listening);$('mic').textContent=listening?'■ 聞き取り中（タップで停止）':'🎤 音声入力 開始';if(!listening)$('heard').textContent=''}
+$('mic').onclick=()=>{
+  if(!SR){toKeyboard('このブラウザは音声認識に未対応です。キーボードの🎤を使ってください');return}
+  if(!listening&&!localSR&&!navigator.onLine){toKeyboard('圏外です。下の欄でキーボードの🎤を使ってください');return}
+  listening=!listening;micUI();if(listening){say(pos+'メートルから');}else stopMic();
+};
+
+/* ---------- CSV ---------- */
+$('btnCsv').onclick=async()=>{
+  if(!cur)return;
+  const q=s=>{s=String(s??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const L=[['調査日','場所','地点名','距離_m','中径_'+cur.unit,'区分','記録時刻'].join(',')];
+  for(let m=0;m<=cur.endM;m++){const r=cur.values[m];
+    const num=r&&typeof r.v==='number'?r.v:'', cls=r?(typeof r.v==='number'?'礫':r.v):'未記録';
+    const ts=r?new Date(r.t).toLocaleString('ja-JP'):'';
+    L.push([cur.date,cur.place,cur.site,m,num,cls,ts].map(q).join(','))}
+  const csv='﻿'+L.join('\r\n');
+  const name=`粒径_${cur.date}_${(cur.site||'地点').replace(/[\\/:*?"<>|\s]/g,'_')}.csv`;
+  const blob=new Blob([csv],{type:'text/csv'});
+  try{const f=new File([blob],name,{type:'text/csv'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('CSV を保存しました：'+name);
+};
+
+/* ---------- 起動 ---------- */
+load();$('fDate').value=today();showHome();modeUI();checkLocal();
+try{const f=localStorage.getItem(KEY+'_fb');if(f)$('fb').value=f;$('auto').checked=localStorage.getItem(KEY+'_auto')!=='0'}catch(e){}
+$('fb').onchange=()=>{try{localStorage.setItem(KEY+'_fb',$('fb').value)}catch(e){}};
+$('auto').onchange=()=>{try{localStorage.setItem(KEY+'_auto',$('auto').checked?'1':'0')}catch(e){}};
+window.addEventListener('beforeunload',save);
+window.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+/* オフライン用：一度開けば以後は電波なしで起動できるようキャッシュ */
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* 端末の空き容量不足などでデータが消されないよう永続化を要求 */
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+}
+</script>
+</body>
+</html>
